@@ -346,3 +346,7 @@ CyberGhost Linux Switcher is an unofficial community project and is not affiliat
 A valid CyberGhost account and the official CyberGhost Linux client are required. CyberGhost and related marks belong to their respective owner.
 
 This software is provided without warranty. You are responsible for reviewing the software, protecting your credentials and private key material, complying with CyberGhost's applicable terms, and verifying that your VPN connection behaves as expected.
+
+## KDE / system tray
+
+Run `python install-launcher.py` from the checkout to install an application-menu launcher with an original ghost icon. Pin it from the application menu. To start minimized at login, run `python install-launcher.py --autostart`; remove `cg-switcher.desktop` from your XDG autostart directory to disable it. The tray polls NetworkManager every three seconds. Closing the window hides it when a tray is available; Quit leaves the VPN connected. A second launch reports that the application is already running. Without a system tray the normal window remains available.

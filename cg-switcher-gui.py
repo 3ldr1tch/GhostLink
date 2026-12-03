@@ -15,8 +15,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, QThread, Qt, Signal
+from PySide6.QtCore import QObject, QThread, Qt, Signal, QTimer, QProcess, QLockFile, QStandardPaths, QProcessEnvironment
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
+    QSystemTrayIcon, QMenu,
     QApplication,
     QComboBox,
     QFrame,
@@ -1007,7 +1009,11 @@ class MainWindow(QMainWindow):
         self.worker_thread: QThread | None = None
         self.worker: Worker | None = None
 
+        self._busy = False
+        self._quitting = False
+        self._tray_state = None
         self._build_ui()
+        self._setup_tray()
         self._populate_countries_placeholder()
         self._startup_diagnostics()
         self._refresh_connection_info()
@@ -1016,6 +1022,99 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------
     # UI
     # --------------------------------------------------------
+
+    def _setup_tray(self) -> None:
+        self.icon_dir = Path(__file__).resolve().parent / "icons"
+        self.setWindowIcon(QIcon(str(self.icon_dir / "ghost.svg")))
+        self.tray = QSystemTrayIcon(self)
+        self.tray_timer = QTimer(self)
+        self.tray_process = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("LC_ALL", "C")
+        self.tray_process.setProcessEnvironment(env)
+        self.tray_process.finished.connect(self._tray_status_finished)
+        self.tray_process.errorOccurred.connect(self._tray_status_error)
+        self.tray_timer.timeout.connect(self._poll_tray)
+        self.tray_timeout = QTimer(self)
+        self.tray_timeout.setSingleShot(True)
+        self.tray_timeout.timeout.connect(self.tray_process.kill)
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.tray_menu = QMenu(self)
+        self.tray_status = self.tray_menu.addAction("Checking VPN status…")
+        self.tray_status.setEnabled(False)
+        self.tray_menu.addSeparator()
+        self.tray_menu.addAction("Open CyberGhost Switcher", self._show_window)
+        self.tray_menu.addAction("Switch server…", self._show_window)
+        self.tray_disconnect = self.tray_menu.addAction("Disconnect", self._tray_disconnect_clicked)
+        self.tray_disconnect.setEnabled(False)
+        self.tray_menu.addSeparator()
+        self.tray_menu.addAction("Quit (leave VPN connected)", self._quit_app)
+        self.tray.setContextMenu(self.tray_menu)
+        self.tray.activated.connect(self._tray_activated)
+        self._apply_tray_state("unknown")
+        self.tray.show()
+        self.tray_timer.start(3000)
+        self._poll_tray()
+
+    def _show_window(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _tray_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            if self.isVisible() and not self.isMinimized():
+                self.hide()
+            else:
+                self._show_window()
+
+    def _tray_disconnect_clicked(self) -> None:
+        if not self._busy and self.worker_thread is None and self._tray_state == "connected":
+            self._disconnect_clicked()
+
+    def _poll_tray(self) -> None:
+        if self.tray.isVisible() and self.tray_process.state() == QProcess.ProcessState.NotRunning:
+            self.tray_process.start("nmcli", ["-t", "--escape", "no", "-f", "STATE,NAME", "connection", "show", "--active"])
+            self.tray_timeout.start(2500)
+
+    def _tray_status_error(self, _error) -> None:
+        self.tray_timeout.stop()
+        self._apply_tray_state("unknown")
+
+    def _tray_status_finished(self, code, exit_status) -> None:
+        self.tray_timeout.stop()
+        output = bytes(self.tray_process.readAllStandardOutput()).decode(errors="replace").strip().lower()
+        if code != 0 or exit_status != QProcess.ExitStatus.NormalExit:
+            state = "unknown"
+        elif any(line == "activated:" + NM_PROFILE.lower() for line in output.splitlines()):
+            state = "connected"
+        elif any(line == "activating:" + NM_PROFILE.lower() for line in output.splitlines()):
+            state = "connecting"
+        else:
+            state = "disconnected"
+        self._apply_tray_state(state)
+
+    def _apply_tray_state(self, state: str) -> None:
+        if not hasattr(self, "tray_status"):
+            return
+        previous = self._tray_state
+        self._tray_state = state
+        label = {"connected": "VPN connected", "connecting": "VPN connecting", "disconnected": "VPN disconnected", "unknown": "VPN status unavailable"}[state]
+        self.tray.setIcon(QIcon(str(self.icon_dir / f"ghost-{state}.svg")))
+        self.tray.setToolTip(f"{APP_NAME}\n{label}\n{NM_PROFILE}")
+        self.tray_status.setText(label)
+        self.tray_disconnect.setEnabled(state == "connected" and not self._busy and self.worker_thread is None)
+        if previous in ("connected", "disconnected", "connecting") and state in ("connected", "disconnected") and previous != state:
+            self.tray.showMessage(APP_NAME, label, QSystemTrayIcon.MessageIcon.Information, 3000)
+
+    def _quit_app(self) -> None:
+        if self._busy or self.worker_thread is not None:
+            self.tray.showMessage(APP_NAME, "Wait for the current operation to finish before quitting.")
+            return
+        self._quitting = True
+        self.close()
+        QApplication.instance().quit()
 
     def _build_ui(self) -> None:
         scroll = QScrollArea()
@@ -2182,6 +2281,7 @@ class MainWindow(QMainWindow):
     def _worker_finished(self) -> None:
         self.worker_thread = None
         self.worker = None
+        self._poll_tray()
 
     def _operation_failed(
         self,
@@ -2210,6 +2310,9 @@ class MainWindow(QMainWindow):
         busy: bool,
         message: str | None = None,
     ) -> None:
+        self._busy = busy
+        if hasattr(self, "tray_disconnect"):
+            self.tray_disconnect.setEnabled(not busy and self._tray_state == "connected" and self.worker_thread is None)
         self.country_combo.setEnabled(not busy)
 
         self.city_combo.setEnabled(
@@ -2234,6 +2337,19 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------
 
     def closeEvent(self, event) -> None:
+        if self.tray.isVisible() and not self._quitting:
+            self.hide()
+            event.ignore()
+            return
+        if self.worker_thread is not None or self._busy:
+            event.ignore()
+            return
+        self.tray_timer.stop()
+        self.tray_timeout.stop()
+        if self.tray_process.state() != QProcess.ProcessState.NotRunning:
+            self.tray_process.kill()
+            self.tray_process.waitForFinished(1000)
+        self.tray.hide()
         # Intentionally leave an active VPN connected.
         # NetworkManager owns the connection independently
         # from the GUI.
@@ -2258,8 +2374,16 @@ def main() -> int:
 
     app.setApplicationName(APP_NAME)
 
+    runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
+    lock = QLockFile(str(Path(runtime or tempfile.gettempdir()) / f"cg-switcher-{os.getuid()}.lock"))
+    if not lock.tryLock(0):
+        QMessageBox.information(None, APP_NAME, "The switcher is already running. Check the system tray.")
+        return 0
     window = MainWindow()
-    window.show()
+    app.setWindowIcon(window.windowIcon())
+    app.setQuitOnLastWindowClosed(not window.tray.isVisible())
+    if "--minimized" not in sys.argv or not window.tray.isVisible():
+        window.show()
 
     return app.exec()
 
