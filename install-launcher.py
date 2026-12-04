@@ -21,7 +21,7 @@ for folder in (base, bin_dir):
     folder.mkdir(parents=True, exist_ok=True)
 def quote(value):
     return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%').replace('$', '\\$').replace('`', '\\`') + '"'
-entry = '[Desktop Entry]\nType=Application\nName=GhostLink\nComment=Unofficial Linux frontend for CyberGhost VPN\nExec=' + quote(sys.executable) + ' ' + quote(root/'ghostlink-gui.py') + '\nIcon=' + str(root/'icons/ghost.svg') + '\nTerminal=false\nCategories=Network;Security;\nStartupNotify=false\n'
+entry = '[Desktop Entry]\nType=Application\nName=GhostLink\nComment=Unofficial Linux frontend for CyberGhost VPN\nExec=' + quote(sys.executable) + ' ' + quote(root/'ghostlink-gui.py') + '\nIcon=' + str(root/'icons/ghost.svg') + '\nTerminal=false\nCategories=Network;\nStartupNotify=false\n'
 legacy_auto = auto/'cg-switcher.desktop'
 new_auto = auto/'ghostlink.desktop'
 # Preserve existing autostart preference unless explicitly disabled.

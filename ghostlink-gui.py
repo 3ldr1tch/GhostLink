@@ -1049,7 +1049,8 @@ class MainWindow(QMainWindow):
         self.tray_disconnect = self.tray_menu.addAction("Disconnect", self._tray_disconnect_clicked)
         self.tray_disconnect.setEnabled(False)
         self.tray_menu.addSeparator()
-        self.tray_menu.addAction("Quit (leave VPN connected)", self._quit_app)
+        self.tray_quit = self.tray_menu.addAction("Quit (leave VPN connected)", self._quit_app)
+        self.tray_menu.aboutToShow.connect(self._poll_tray)
         self.tray.setContextMenu(self.tray_menu)
         self.tray.activated.connect(self._tray_activated)
         self._apply_tray_state("unknown")
@@ -1104,6 +1105,7 @@ class MainWindow(QMainWindow):
         self.tray.setIcon(QIcon(str(self.icon_dir / f"ghost-{state}.svg")))
         self.tray.setToolTip(f"{APP_NAME}\n{label}\n{NM_PROFILE}")
         self.tray_status.setText(label)
+        self.tray_quit.setText("Quit" if state == "disconnected" else "Quit (leave VPN connected)")
         self.tray_disconnect.setEnabled(state == "connected" and not self._busy and self.worker_thread is None)
         if previous in ("connected", "disconnected", "connecting") and state in ("connected", "disconnected") and previous != state:
             self.tray.showMessage(APP_NAME, label, QSystemTrayIcon.MessageIcon.Information, 3000)
