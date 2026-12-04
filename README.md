@@ -19,6 +19,14 @@ The project uses the official CyberGhost Linux client as a **live server-directo
 - Defensive validation of CyberGhost instance names and load values
 - Safe NetworkManager mutation that changes **only** `vpn.data["remote"]`
 
+## Installation (experimental multi-distro installer)
+
+Clone the repository and run `./install.sh` as your normal desktop user. The installer supports Arch-family, Fedora-family and Debian/Ubuntu-family systems. It asks before installing system packages. On other distributions, install the requirements manually and run `./install.sh --skip-system`.
+
+GhostLink is copied to `$XDG_DATA_HOME/ghostlink` (default `~/.local/share/ghostlink`). It uses system PySide6 when available, otherwise a dedicated virtual environment with PySide6 from PyPI. The application menu and `~/.local/bin/ghostlink` and `ghostlink-cli` shortcuts are installed for the current user. Quit the running application before installing or updating. Run the installer again from an updated checkout to upgrade. Run `./uninstall.sh` from the checkout to remove the managed installation; VPN profiles, credentials and system packages are preserved.
+
+The installer does not install the proprietary CyberGhost client, change NetworkManager settings, or create VPN profiles. Complete the setup below before connecting. Distribution support is provisional until tested on actual desktops. PySide6 wheels may not be available for every Python version or architecture.
+
 ## Requirements
 
 You need:
