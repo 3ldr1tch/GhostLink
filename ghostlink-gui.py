@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 # Configuration
 # ============================================================
 
-APP_NAME = "CyberGhost Linux Switcher"
+APP_NAME = "GhostLink"
 
 NM_PROFILE = os.environ.get(
     "CG_SWITCHER_NM_PROFILE",
@@ -1044,7 +1044,7 @@ class MainWindow(QMainWindow):
         self.tray_status = self.tray_menu.addAction("Checking VPN status…")
         self.tray_status.setEnabled(False)
         self.tray_menu.addSeparator()
-        self.tray_menu.addAction("Open CyberGhost Switcher", self._show_window)
+        self.tray_menu.addAction("Open GhostLink", self._show_window)
         self.tray_menu.addAction("Switch server…", self._show_window)
         self.tray_disconnect = self.tray_menu.addAction("Disconnect", self._tray_disconnect_clicked)
         self.tray_disconnect.setEnabled(False)
@@ -1343,7 +1343,7 @@ class MainWindow(QMainWindow):
         # Footer
 
         self.footer_label = QLabel(
-            "CyberGhost Linux Switcher is an unofficial "
+            "GhostLink is an unofficial "
             "community application and is not affiliated "
             "with CyberGhost."
         )
@@ -2377,7 +2377,7 @@ def main() -> int:
     runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
     lock = QLockFile(str(Path(runtime or tempfile.gettempdir()) / f"cg-switcher-{os.getuid()}.lock"))
     if not lock.tryLock(0):
-        QMessageBox.information(None, APP_NAME, "The switcher is already running. Check the system tray.")
+        QMessageBox.information(None, APP_NAME, "GhostLink is already running. Check the system tray.")
         return 0
     window = MainWindow()
     app.setWindowIcon(window.windowIcon())

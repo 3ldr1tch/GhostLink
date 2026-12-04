@@ -1,6 +1,6 @@
-# CyberGhost Linux Switcher
+# GhostLink
 
-An **unofficial community frontend** for selecting CyberGhost countries, cities, and individual VPN servers on Linux.
+**An unofficial native Linux frontend for CyberGhost VPN.**
 
 The project uses the official CyberGhost Linux client as a **live server-directory source** and uses **NetworkManager/OpenVPN** for the actual VPN connection. It is intended for Linux users who want convenient city/server selection without relying on CyberGhost's graphical client.
 
@@ -74,7 +74,7 @@ CyberGhost - Dynamic
 You can use a different profile without editing the program:
 
 ```text
-CG_SWITCHER_NM_PROFILE="My CyberGhost VPN" ./cg-switcher.py
+CG_SWITCHER_NM_PROFILE="My CyberGhost VPN" ./ghostlink-cli.py
 ```
 
 The same environment variable works with the GUI.
@@ -82,8 +82,8 @@ The same environment variable works with the GUI.
 ### 3. Make the scripts executable
 
 ```text
-chmod +x cg-switcher.py
-chmod +x cg-switcher-gui.py
+chmod +x ghostlink-cli.py
+chmod +x ghostlink-gui.py
 ```
 
 ### 4. CyberGhost binary discovery
@@ -102,7 +102,7 @@ The switcher looks for `cyberghostvpn` in:
 For a nonstandard location:
 
 ```text
-CYBERGHOST_BIN="/path/to/cyberghostvpn" ./cg-switcher.py
+CYBERGHOST_BIN="/path/to/cyberghostvpn" ./ghostlink-cli.py
 ```
 
 ## Terminal usage
@@ -110,7 +110,7 @@ CYBERGHOST_BIN="/path/to/cyberghostvpn" ./cg-switcher.py
 Run:
 
 ```text
-./cg-switcher.py
+./ghostlink-cli.py
 ```
 
 The terminal workflow is:
@@ -138,7 +138,7 @@ Automatic mode randomly selects one server from the five currently lowest-load v
 Run:
 
 ```text
-./cg-switcher-gui.py
+./ghostlink-gui.py
 ```
 
 Select a country, city, and either **Automatic** or an exact server, then press **Connect**.
@@ -147,7 +147,7 @@ Closing the GUI does not intentionally disconnect an already active NetworkManag
 
 ## Architecture
 
-CyberGhost Linux Switcher deliberately separates server discovery from VPN transport.
+GhostLink deliberately separates server discovery from VPN transport.
 
 ### Server directory
 
@@ -214,7 +214,7 @@ CyberGhost location/server discovery runs as the current user and does not invok
 
 ## Country availability
 
-The country selector uses a local ISO 3166-1 catalog. It is **not** a hardcoded list of CyberGhost-supported countries.
+The country selector is populated live using the official Linux client command `--traffic --country-code`. No static country catalog is required.
 
 Selecting a country causes the official CyberGhost client to query current availability. A failed query is not permanently interpreted as proof that a country is unsupported because API/transient failures can produce similar errors.
 
@@ -227,7 +227,7 @@ The GUI may cache previous successful country validations for convenience, but c
 Set its path explicitly:
 
 ```text
-CYBERGHOST_BIN="/full/path/to/cyberghostvpn" ./cg-switcher.py
+CYBERGHOST_BIN="/full/path/to/cyberghostvpn" ./ghostlink-cli.py
 ```
 
 Make sure the executable has execute permission.
@@ -316,8 +316,8 @@ ip -4 addr
 ## Project files
 
 ```text
-cg-switcher.py       Terminal client
-cg-switcher-gui.py   PySide6 GUI
+ghostlink-cli.py       Terminal client
+ghostlink-gui.py   PySide6 GUI
 README.md            Documentation
 LICENSE              MIT license
 .gitignore           Private/generated-file exclusions
@@ -341,7 +341,7 @@ Before committing changes, inspect the staged diff and run a secret scan appropr
 
 ## Disclaimer
 
-CyberGhost Linux Switcher is an unofficial community project and is not affiliated with, endorsed by, sponsored by, or maintained by CyberGhost.
+GhostLink is an unofficial community project and is not affiliated with, endorsed by, sponsored by, or maintained by CyberGhost.
 
 A valid CyberGhost account and the official CyberGhost Linux client are required. CyberGhost and related marks belong to their respective owner.
 
@@ -349,4 +349,8 @@ This software is provided without warranty. You are responsible for reviewing th
 
 ## KDE / system tray
 
-Run `python install-launcher.py` from the checkout to install an application-menu launcher with an original ghost icon. Pin it from the application menu. To start minimized at login, run `python install-launcher.py --autostart`; remove `cg-switcher.desktop` from your XDG autostart directory to disable it. The tray polls NetworkManager every three seconds. Closing the window hides it when a tray is available; Quit leaves the VPN connected. A second launch reports that the application is already running. Without a system tray the normal window remains available.
+Run `python install-launcher.py` from the checkout to install an application-menu launcher with an original ghost icon. Pin it from the application menu. To start minimized at login, run `python install-launcher.py --autostart`; remove `ghostlink.desktop` from your XDG autostart directory to disable it. The tray polls NetworkManager every three seconds. Closing the window hides it when a tray is available; Quit leaves the VPN connected. A second launch reports that the application is already running. Without a system tray the normal window remains available.
+
+## Command shortcuts
+
+The launcher installer also creates `ghostlink` and `ghostlink-cli` in `~/.local/bin`. Add that directory to your PATH if necessary. Existing `CG_SWITCHER_NM_PROFILE` and `CYBERGHOST_BIN` settings remain supported. Existing cache and single-instance lock names are retained for compatibility.

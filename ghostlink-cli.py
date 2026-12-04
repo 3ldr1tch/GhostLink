@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberGhost Linux Switcher - terminal client
+GhostLink - terminal client
 
 Unofficial community tool. Uses the official CyberGhost Linux client only as a
 live location/server directory and NetworkManager/OpenVPN for the VPN transport.
@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-APP_NAME = "CyberGhost Linux Switcher"
+APP_NAME = "GhostLink"
 NM_PROFILE = os.environ.get("CG_SWITCHER_NM_PROFILE", "CyberGhost - Dynamic")
 CG_BINARY_ENV = "CYBERGHOST_BIN"
 LOW_LOAD_POOL = 5
