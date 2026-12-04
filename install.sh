@@ -11,7 +11,7 @@ if [[ $mode != --skip-system ]]; then
   . /etc/os-release
   case " ${ID:-} ${ID_LIKE:-} " in
     *' arch '*) cmd=(pacman -S --needed python pyside6 networkmanager networkmanager-openvpn openvpn curl iproute2);;
-    *' fedora '*|*' rhel '*) cmd=(dnf install python3 python3-pip NetworkManager NetworkManager-openvpn openvpn curl iproute);;
+    *' fedora '*|*' rhel '*) cmd=(dnf install python3 python3-pip mesa-libEGL mesa-libGL libxkbcommon-x11 xcb-util-cursor NetworkManager NetworkManager-openvpn openvpn curl iproute);;
     *' debian '*|*' ubuntu '*) cmd=(apt-get install python3 python3-venv python3-pip network-manager network-manager-openvpn openvpn curl iproute2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0);;
     *) echo 'Unsupported distribution: install dependencies manually, then use --skip-system.'; exit 1;;
   esac
@@ -21,7 +21,7 @@ if [[ $mode != --skip-system ]]; then
   if [[ ${cmd[0]} == apt-get ]]; then sudo apt-get update; fi
   sudo "${cmd[@]}"
 fi
-for tool in python3 nmcli curl ip openvpn; do
+for tool in python3 nmcli curl ip; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
 base=${XDG_DATA_HOME:-$HOME/.local/share}

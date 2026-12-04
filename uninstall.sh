@@ -12,4 +12,11 @@ for f in "${XDG_DATA_HOME:-$HOME/.local/share}/applications/ghostlink.desktop" "
   if [[ -f $f && ! -L $f ]] && grep -Fq "$app/" "$f"; then rm -- "$f"; fi
 done
 rm -rf -- "$app"
+# Refresh caches after removing the desktop entry.
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database "${XDG_DATA_HOME:-$HOME/.local/share}/applications" || echo 'Warning: desktop MIME cache refresh failed.' >&2
+fi
+if command -v kbuildsycoca6 >/dev/null; then
+  kbuildsycoca6 --noincremental || echo 'Warning: KDE application cache refresh failed.' >&2
+fi
 echo 'Removed GhostLink. VPN profiles, credentials, caches and system packages were retained.'

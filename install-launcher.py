@@ -4,6 +4,8 @@ import os
 import sys
 import shlex
 import argparse
+import shutil
+import subprocess
 
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description='Install GhostLink launchers for the current user')
@@ -12,14 +14,14 @@ parser.add_argument('--no-autostart', action='store_true')
 args = parser.parse_args()
 if args.autostart and args.no_autostart:
     parser.error('Choose only one autostart option')
-base = Path(os.environ.get('XDG_DATA_HOME', str(Path.home()/'.local/share'))) / 'applications'
-auto = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home()/'.config'))) / 'autostart'
+base = Path(os.environ.get('XDG_DATA_HOME') or str(Path.home()/'.local/share')) / 'applications'
+auto = Path(os.environ.get('XDG_CONFIG_HOME') or str(Path.home()/'.config')) / 'autostart'
 bin_dir = Path.home()/'.local/bin'
 for folder in (base, bin_dir):
     folder.mkdir(parents=True, exist_ok=True)
 def quote(value):
     return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%').replace('$', '\\$').replace('`', '\\`') + '"'
-entry = '[Desktop Entry]\nType=Application\nName=GhostLink\nComment=Unofficial Linux frontend for CyberGhost VPN\nExec=' + quote(sys.executable) + ' ' + quote(root/'ghostlink-gui.py') + '\nIcon=' + str(root/'icons/ghost.svg') + '\nTerminal=false\nCategories=Network;Utility;\nStartupNotify=false\n'
+entry = '[Desktop Entry]\nType=Application\nName=GhostLink\nComment=Unofficial Linux frontend for CyberGhost VPN\nExec=' + quote(sys.executable) + ' ' + quote(root/'ghostlink-gui.py') + '\nIcon=' + str(root/'icons/ghost.svg') + '\nTerminal=false\nCategories=Network;Security;\nStartupNotify=false\n'
 legacy_auto = auto/'cg-switcher.desktop'
 new_auto = auto/'ghostlink.desktop'
 # Preserve existing autostart preference unless explicitly disabled.
@@ -40,3 +42,11 @@ for name, script in [('ghostlink','ghostlink-gui.py'), ('ghostlink-cli','ghostli
     target.write_text(content)
     target.chmod(0o755)
 print('Installed GhostLink application entry and command shortcuts.')
+
+# Refresh desktop integration without requiring desktop-specific tools.
+for command in (["update-desktop-database", str(base)], ["kbuildsycoca6", "--noincremental"]):
+    if shutil.which(command[0]):
+        try:
+            subprocess.run(command, check=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"Warning: desktop cache refresh failed: {exc}", file=sys.stderr)
