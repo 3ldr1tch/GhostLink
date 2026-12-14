@@ -228,6 +228,8 @@ def main() -> int:
 
     try:
         live_countries = directory.countries()
+        if "cached_at" in live_countries[0]:
+            print("Using cached countries; availability unverified.")
         countries = [
             (
                 f"{item['name']} ({item['code'].upper()})",
@@ -239,19 +241,21 @@ def main() -> int:
 
         print(f"\nChecking current CyberGhost locations for {country}...")
         cities = directory.cities(code)
+        if "cached_at" in cities[0]:
+            print("Using cached cities; availability unverified.")
         city = choose("City", [
-            (f"{c['name']} — {c['instances']} instances, {c['load']}% avg load", c)
+            (f"{c['name']} — {c['instances']} instances, " + ("cached; load unknown" if "cached_at" in c else f"{c['load']}% avg load"), c)
             for c in cities
         ])
 
         print(f"\nLoading live servers for {city['name']}...")
         servers = directory.servers(code, city["name"])
         pool_size = min(LOW_LOAD_POOL, len(servers))
-        selection = choose("Server", [
+        selection = choose("Server", ([] if "cached_at" in servers[0] else [
             (f"Automatic — random from {pool_size} lowest-load servers",
              {"automatic": True})
-        ] + [
-            (f"{s['instance']} — {s['load']}%", s) for s in servers
+        ]) + [
+            (f"{s['instance']} — " + ("cached; load unknown" if "cached_at" in s else f"{s['load']}%"), s) for s in servers
         ])
 
         server = random.choice(servers[:pool_size]) if selection.get("automatic") else selection
@@ -260,7 +264,7 @@ def main() -> int:
 
         print("\nSelected")
         print(f"  Instance:    {instance}")
-        print(f"  Load:        {load}%")
+        print("  Load:        Unknown (cached)" if "cached_at" in server else f"  Load:        {load}%")
         print(f"  Hostname:    {hostname}")
         print(f"  Endpoint IP: {resolve(hostname)}")
 

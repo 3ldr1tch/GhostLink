@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import re
+import os
+import json
+import tempfile
 import logging
 import random
 import time
@@ -47,9 +50,10 @@ def is_valid_instance_name(instance: str) -> bool:
 
 
 class CyberGhostDirectory:
-    def __init__(self, binary: Path, runtime_home: Path):
+    def __init__(self, binary: Path, runtime_home: Path, cache_dir: Path | None = None):
         self.binary = binary
         self.runtime_home = runtime_home
+        self.cache_dir = cache_dir if cache_dir is not None else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ghostlink" / "directory-v1"
 
     def _command(self, *arguments: str, timeout: float = 15) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -97,8 +101,59 @@ class CyberGhostDirectory:
                 time.sleep(delay)
         raise RuntimeError(f"CyberGhost directory unavailable after {attempts} attempt(s): {last}.")
 
+    def _cached_request(self, parser, *arguments):
+        # Separate files avoid lost updates between GUI and CLI writers.
+        import hashlib
+        key = hashlib.sha256(json.dumps(arguments).encode()).hexdigest()
+        path = self.cache_dir / (key + ".json")
+        try:
+            rows = self._request(parser, *arguments)
+        except RuntimeError:
+            try:
+                entry = json.loads(path.read_text())
+                stamp = entry["timestamp"]
+                if entry["version"] != 1 or entry["arguments"] != list(arguments) or not isinstance(stamp, (int, float)) or not 0 < stamp <= time.time():
+                    raise ValueError("invalid cache metadata")
+                # Reuse the live parser to validate cached rows.
+                rows = parser(subprocess.CompletedProcess([], 0, entry["output"], ""))
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+                rows = None
+            if rows is None:
+                raise
+            for row in rows:
+                row["cached_at"] = stamp
+            if rows and "instance" in rows[0]:
+                rows.sort(key=lambda row: row["instance"])
+            return rows
+        # Store only validated, normalized table data, never raw client output.
+        lines = []
+        for i, row in enumerate(rows, 1):
+            if "code" in row:
+                fields = [row["name"], row["code"]]
+            elif "instances" in row:
+                fields = [row["name"], str(row["instances"]), str(row["load"])]
+            else:
+                fields = ["server", row["instance"], str(row["load"])]
+            lines.append("| " + " | ".join([str(i), *fields]) + " |")
+        temporary = None
+        try:
+            self.cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.cache_dir, delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump({"version": 1, "arguments": list(arguments), "timestamp": time.time(), "output": "\n".join(lines)}, handle)
+            temporary.replace(path)
+        except OSError:
+            logging.getLogger(__name__).warning("Directory cache write failed")
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return rows
+
     def get_countries(self) -> list[dict[str, str]]:
-        return self._request(self._parse_countries, "--traffic", "--country-code")
+        return self._cached_request(self._parse_countries, "--traffic", "--country-code")
 
     def _parse_countries(self, result: subprocess.CompletedProcess) -> list[dict[str, str]]:
         countries: list[dict[str, str]] = []
@@ -127,7 +182,7 @@ class CyberGhostDirectory:
         return countries
 
     def get_cities(self, country_code: str) -> list[dict[str, Any]]:
-        return self._request(self._parse_cities, "--traffic", "--country-code", country_code.lower())
+        return self._cached_request(self._parse_cities, "--traffic", "--country-code", country_code.lower())
 
     def _parse_cities(self, result: subprocess.CompletedProcess) -> list[dict[str, Any]]:
         rows = parse_table_rows(result.stdout)
@@ -170,7 +225,7 @@ class CyberGhostDirectory:
         return cities
 
     def get_servers(self, country_code: str, city: str) -> list[dict[str, Any]]:
-        return self._request(self._parse_servers, "--traffic", "--country-code", country_code.lower(), "--city", city.lower())
+        return self._cached_request(self._parse_servers, "--traffic", "--country-code", country_code.lower(), "--city", city.lower())
 
     def _parse_servers(self, result: subprocess.CompletedProcess) -> list[dict[str, Any]]:
         rows = parse_table_rows(result.stdout)

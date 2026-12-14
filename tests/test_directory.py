@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -9,7 +10,9 @@ class DirectoryTests(unittest.TestCase):
         sleeper = patch("ghostlink_directory.time.sleep")
         sleeper.start()
         self.addCleanup(sleeper.stop)
-        self.directory = CyberGhostDirectory(Path('/fake/client'), Path('/fake/home'))
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = CyberGhostDirectory(Path('/fake/client'), Path('/fake/home'), Path(temp.name))
 
     def response(self, output, code=0):
         return subprocess.CompletedProcess([], code, output, '')
@@ -82,6 +85,25 @@ class DirectoryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'could not execute'):
             self.directory.countries()
         self.assertEqual(run.call_count, 1)
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_cache_recovery(self, run):
+        run.return_value = self.response('| 1 | Germany | DE |')
+        self.directory.countries()
+        run.return_value = self.response('error 999', 1)
+        other = CyberGhostDirectory(Path('/fake/client'), Path('/fake/home'), self.directory.cache_dir)
+        self.assertIn('cached_at', other.countries()[0])
+        with self.assertRaises(RuntimeError):
+            other.cities('de')
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_corrupt_cache(self, run):
+        run.return_value = self.response('| 1 | Germany | DE |')
+        self.directory.countries()
+        next(self.directory.cache_dir.glob('*.json')).write_text('broken')
+        run.return_value = self.response('error 999', 1)
+        with self.assertRaises(RuntimeError):
+            self.directory.countries()
 
 if __name__ == '__main__':
     unittest.main()

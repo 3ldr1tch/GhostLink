@@ -370,3 +370,5 @@ If CyberGhost's directory is unavailable, use **Connect to saved endpoint** in t
 The GUI and CLI share `ghostlink_directory.py` for live OpenVPN traffic directory requests and parsing. Keep this module alongside both entry points when running from a checkout. Explicit protocol selection does not guarantee upstream availability.
 
 Directory discovery retries known transient failures and unusable responses up to three attempts, with 15-second request timeouts, a 50-second operation budget, and exponential backoff with jitter. Unknown nonzero exits are not retried. Attempt diagnostics omit raw client output. Saved endpoint connectivity is unchanged.
+
+Directory discovery writes validated snapshots to `$XDG_CACHE_HOME/ghostlink/directory-v1/` (default `~/.cache/ghostlink/directory-v1/`). Each query has an independent atomic JSON snapshot. Live requests are always attempted first; on failure, cached entries are marked as unverified. Cached server loads are hidden and automatic lowest-load selection is disabled. Cached endpoints may no longer be available. No credentials are stored in these snapshots.

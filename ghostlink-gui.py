@@ -1224,8 +1224,7 @@ class MainWindow(QMainWindow):
         self.country_combo.blockSignals(False)
 
         self.country_state_label.setText(
-            f"Loaded {len(countries)} countries directly "
-            "from CyberGhost."
+            f"Loaded {len(countries)} countries (cached; availability unverified)." if "cached_at" in countries[0] else f"Loaded {len(countries)} countries directly from CyberGhost."
         )
 
         self.status_value.setText(
@@ -1347,14 +1346,15 @@ class MainWindow(QMainWindow):
         ):
             return
 
-        cache_confirmed_country(
-            self.current_country_code,
-            self.current_country_name,
-            cities,
-        )
+        if "cached_at" not in cities[0]:
+            cache_confirmed_country(
+                self.current_country_code,
+                self.current_country_name,
+                cities,
+            )
 
         self.country_state_label.setText(
-            f"✓ {self.current_country_name} is currently "
+            f"Cached locations for {self.current_country_name} (availability unverified)." if "cached_at" in cities[0] else f"✓ {self.current_country_name} is currently "
             f"available through CyberGhost "
             f"({len(cities)} cities)."
         )
@@ -1371,8 +1371,8 @@ class MainWindow(QMainWindow):
         for city in cities:
             display = (
                 f"{city['name']} — "
-                f"{city['instances']} instances, "
-                f"{city['load']}% avg load"
+                f"{city['instances']} instances, " +
+                ("cached; load unknown" if "cached_at" in city else f"{city['load']}% avg load")
             )
 
             self.city_combo.addItem(
@@ -1385,9 +1385,11 @@ class MainWindow(QMainWindow):
         self.city_combo.setEnabled(True)
 
         self.status_value.setText(
-            "Country validated"
+            "Cached locations loaded" if "cached_at" in cities[0] else "Country validated"
         )
 
+        if "cached_at" in cities[0]:
+            return
         current_code = self.current_country_code.upper()
 
         for index in range(self.country_combo.count()):
@@ -1511,21 +1513,22 @@ class MainWindow(QMainWindow):
             len(servers),
         )
 
-        self.server_combo.addItem(
-            (
-                "Automatic — random from "
-                f"{pool_size} lowest-load servers"
-            ),
-            {
-                "automatic": True,
-            },
-        )
+        if "cached_at" not in servers[0]:
+            self.server_combo.addItem(
+                (
+                    "Automatic — random from "
+                    f"{pool_size} lowest-load servers"
+                ),
+                {
+                    "automatic": True,
+                },
+            )
 
         for server in servers:
             self.server_combo.addItem(
                 (
-                    f"{server['instance']} — "
-                    f"{server['load']}%"
+                    f"{server['instance']} — " +
+                    ("cached; load unknown" if "cached_at" in server else f"{server['load']}%")
                 ),
                 {
                     "automatic": False,
@@ -1538,7 +1541,7 @@ class MainWindow(QMainWindow):
         self.server_combo.setEnabled(True)
 
         self.status_value.setText(
-            f"Loaded {len(servers)} servers"
+            f"Loaded {len(servers)} cached servers" if "cached_at" in servers[0] else f"Loaded {len(servers)} servers"
         )
 
         self._server_changed()
@@ -1614,7 +1617,7 @@ class MainWindow(QMainWindow):
         hostname = f"{instance}.cg-dialup.net"
 
         self.selected_server_value.setText(instance)
-        self.selected_load_value.setText(f"{load}%")
+        self.selected_load_value.setText("Unknown (cached)" if "cached_at" in data else f"{load}%")
         self.hostname_value.setText(hostname)
 
         self.endpoint_ip_value.setText(
@@ -1691,7 +1694,7 @@ class MainWindow(QMainWindow):
         endpoint_ip = resolve_hostname(hostname)
 
         self.selected_server_value.setText(instance)
-        self.selected_load_value.setText(f"{load}%")
+        self.selected_load_value.setText("Unknown (cached)" if "cached_at" in server else f"{load}%")
         self.hostname_value.setText(hostname)
         self.endpoint_ip_value.setText(endpoint_ip)
 
