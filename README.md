@@ -38,7 +38,7 @@ You need:
 - OpenVPN
 - `curl` for public-IP display
 - A valid CyberGhost account
-- The official CyberGhost Linux client, authenticated/setup
+- The official CyberGhost Linux client, authenticated/setup (for live directory discovery)
 - An existing working CyberGhost NetworkManager OpenVPN profile
 - PySide6 only if using the GUI
 
@@ -67,7 +67,7 @@ Other distributions use different package names; look for NetworkManager's OpenV
 
 Download the official Linux client directly from CyberGhost and complete its normal account/device setup.
 
-This project intentionally does not implement CyberGhost authentication.
+This project intentionally does not implement CyberGhost authentication. If you already have a working saved NetworkManager VPN profile, the official executable is not required for saved-endpoint activation.
 
 ### 2. Create a working NetworkManager CyberGhost profile
 
@@ -351,7 +351,7 @@ Before committing changes, inspect the staged diff and run a secret scan appropr
 
 GhostLink is an unofficial community project and is not affiliated with, endorsed by, sponsored by, or maintained by CyberGhost.
 
-A valid CyberGhost account and the official CyberGhost Linux client are required. CyberGhost and related marks belong to their respective owner.
+A valid CyberGhost account and a working NetworkManager VPN profile are required. The official CyberGhost Linux client is required for live directory discovery. CyberGhost and related marks belong to their respective owner.
 
 This software is provided without warranty. You are responsible for reviewing the software, protecting your credentials and private key material, complying with CyberGhost's applicable terms, and verifying that your VPN connection behaves as expected.
 
@@ -365,10 +365,12 @@ The launcher installer also creates `ghostlink` and `ghostlink-cli` in `~/.local
 
 ### Connect without live discovery
 
-If CyberGhost's directory is unavailable, use **Connect to saved endpoint** in the GUI after the current discovery operation finishes, or run `ghostlink-cli --connect-saved` (from a checkout: `python3 ghostlink-cli.py --connect-saved`). This activates the existing NetworkManager profile without changing its saved remote or other settings. If already active, it leaves the VPN connected. The CLI fallback does not require the official directory client. A working saved VPN profile is still required. This does not guarantee that a saved server remains available.
+If CyberGhost's directory is unavailable, use **Connect Saved Endpoint** in the GUI without waiting for directory discovery, or run `ghostlink-cli --connect-saved` (from a checkout: `python3 ghostlink-cli.py --connect-saved`). This activates the existing NetworkManager profile without changing its saved remote or other settings. If already active, it leaves the VPN connected. Neither saved-endpoint interface requires the official directory client. A working saved VPN profile is still required. This does not guarantee that a saved server remains available.
 
 The GUI and CLI share `ghostlink_directory.py` for live OpenVPN traffic directory requests and parsing. Keep this module alongside both entry points when running from a checkout. Explicit protocol selection does not guarantee upstream availability.
 
 Directory discovery retries known transient failures and unusable responses up to three attempts, with 15-second request timeouts, a 50-second operation budget, and exponential backoff with jitter. Unknown nonzero exits are not retried. Attempt diagnostics omit raw client output. Saved endpoint connectivity is unchanged.
 
 Directory discovery writes validated snapshots to `$XDG_CACHE_HOME/ghostlink/directory-v1/` (default `~/.cache/ghostlink/directory-v1/`). Each query has an independent atomic JSON snapshot. Live requests are always attempted first; on failure, cached entries are marked as unverified. Cached city and server loads are returned as unknown and automatic lowest-load selection requires a complete live server inventory. Directory and VPN operations run independently. An explicitly set invalid `CYBERGHOST_BIN` disables discovery rather than falling back to another executable; saved-endpoint connectivity remains independent. Cached endpoints may no longer be available. No credentials are stored in these snapshots.
+
+Remote updates modify only the NetworkManager remote entry. If an update fails, GhostLink attempts to restore and verify the original VPN data. If restoration cannot be verified, inspect the profile manually before reconnecting. GhostLink does not activate the profile as part of a failed update. This is not a kill switch or comprehensive DNS leak protection.

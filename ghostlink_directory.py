@@ -219,7 +219,7 @@ class CyberGhostDirectory:
             except ValueError:
                 continue
 
-            if not city_name:
+            if not city_name or instance_count < 0 or not 0 <= load <= 100:
                 continue
 
             cities.append(

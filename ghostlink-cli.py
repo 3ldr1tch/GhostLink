@@ -96,39 +96,59 @@ class NetworkManagerVPN:
         value = self.snapshot().get("remote")
         return value.replace(r"\:", ":") if value else None
 
+    @staticmethod
+    def _normalized_snapshot(values: dict[str, str]) -> dict[str, str]:
+        result = dict(values)
+        if "remote" in result:
+            result["remote"] = result["remote"].replace(r"\:", ":")
+        return result
+
+    def _modify_remote(self, operation: str, value: str) -> None:
+        result = run(
+            ["nmcli", "connection", "modify", self.profile, operation, value],
+            timeout=30,
+        )
+        if result.returncode:
+            raise RuntimeError("NetworkManager remote modification failed.")
+
+    def _restore_remote(self, before: dict[str, str]) -> None:
+        # Inspect first: never blindly overwrite an uncertain profile.
+        current = self._normalized_snapshot(self.snapshot())
+        if not current:
+            raise RuntimeError("Empty VPN data during rollback.")
+        if current.get("remote") != before.get("remote"):
+            if "remote" in current:
+                self._modify_remote("-vpn.data", "remote")
+            if "remote" in before:
+                self._modify_remote("+vpn.data", f"remote={before['remote']}")
+        if self._normalized_snapshot(self.snapshot()) != before:
+            raise RuntimeError("Restored VPN data does not match baseline.")
+
     def set_remote(self, hostname: str) -> str:
+        """Change only remote; verify update or attempt verified rollback."""
         endpoint = f"{hostname}:443"
-        before = self.snapshot()
-        if not before:
-            raise RuntimeError("NetworkManager returned empty vpn.data.")
-
-        cp = run(["nmcli", "connection", "modify", self.profile, "-vpn.data", "remote"], 30)
-        if cp.returncode:
-            raise RuntimeError(cp.stderr.strip() or cp.stdout.strip() or
-                               "Could not remove old remote.")
-
-        cp = run(["nmcli", "connection", "modify", self.profile,
-                  "+vpn.data", f"remote={endpoint}"], 30)
-        if cp.returncode:
-            old = before.get("remote")
-            if old:
-                run(["nmcli", "connection", "modify", self.profile,
-                     "+vpn.data", f"remote={old.replace(r'\:', ':')}"], 30)
-            raise RuntimeError(cp.stderr.strip() or cp.stdout.strip() or
-                               "Could not store new remote.")
-
-        after = self.snapshot()
-        stored = after.get("remote", "").replace(r"\:", ":")
-        if stored != endpoint:
-            raise RuntimeError(f"Remote verification failed: requested {endpoint}, stored {stored!r}.")
-
-        protected_before = {k: v for k, v in before.items() if k != "remote"}
-        protected_after = {k: v for k, v in after.items() if k != "remote"}
-        if protected_before != protected_after:
-            changed = sorted(k for k in set(protected_before) | set(protected_after)
-                             if protected_before.get(k) != protected_after.get(k))
-            raise RuntimeError("Safety check failed; non-remote vpn.data changed: " +
-                               ", ".join(changed))
+        before = self._normalized_snapshot(self.snapshot())
+        if not before or not before.get("remote"):
+            raise RuntimeError("NetworkManager returned no saved VPN remote; no changes made.")
+        expected = {**before, "remote": endpoint}
+        try:
+            self._modify_remote("-vpn.data", "remote")
+            self._modify_remote("+vpn.data", f"remote={endpoint}")
+            if self._normalized_snapshot(self.snapshot()) != expected:
+                raise RuntimeError("VPN data verification failed.")
+        except Exception as update_error:
+            try:
+                self._restore_remote(before)
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "VPN remote update failed; rollback failed or could not be verified. "
+                    "Inspect the NetworkManager profile before connecting. "
+                    "VPN activation was not attempted."
+                ) from rollback_error
+            raise RuntimeError(
+                "VPN remote update failed; original VPN data restored and verified. "
+                "VPN activation was not attempted."
+            ) from update_error
         return endpoint
 
     def connect(self) -> None:

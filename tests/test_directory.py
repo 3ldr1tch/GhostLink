@@ -30,6 +30,18 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][-3:], ['--traffic','--country-code','de'])
 
     @patch('ghostlink_directory.subprocess.run')
+    def test_city_ranges(self, run):
+        run.return_value = self.response('| 1 | Negative | -1 | 10% |\n| 2 | Low | 1 | -1% |\n| 3 | High | 1 | 101% |\n| 4 | Zero | 0 | 0% |\n| 5 | Full | 1 | 100% |')
+        self.assertEqual(self.directory.get_cities('de'), [
+            {'name':'Zero','instances':0,'load':0}, {'name':'Full','instances':1,'load':100}])
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_invalid_city_retry(self, run):
+        run.side_effect = [self.response('| 1 | Invalid | -1 | 101% |'), self.response('| 1 | Berlin | 1 | 10% |')]
+        self.assertEqual(self.directory.get_cities('de'), [{'name':'Berlin','instances':1,'load':10}])
+        self.assertEqual(run.call_count, 2)
+
+    @patch('ghostlink_directory.subprocess.run')
     def test_servers(self, run):
         run.return_value = self.response('| 1 | Berlin | berlin-s405-i01 | 583% |\n| 2 | Berlin | berlin-s405-i02 | 71% |\n| 3 | Berlin | berlin-s405-i03 | 26% |\n| 4 | Berlin | invalid | 1% |')
         self.assertEqual(self.directory.servers('DE','Berlin'), [{'instance':'berlin-s405-i03','load':26},{'instance':'berlin-s405-i02','load':71}])

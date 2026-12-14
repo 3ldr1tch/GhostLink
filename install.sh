@@ -51,4 +51,4 @@ echo 'Launch from your application menu or ~/.local/bin/ghostlink.'
 if ! nmcli -t -f RUNNING general 2>/dev/null | grep -qx running; then echo 'Warning: NetworkManager is not running; configure it before using GhostLink.'; fi
 profile=${CG_SWITCHER_NM_PROFILE:-CyberGhost - Dynamic}
 if ! nmcli connection show "$profile" >/dev/null 2>&1; then echo "Setup required: create a working CyberGhost OpenVPN profile named $profile (or set CG_SWITCHER_NM_PROFILE)."; fi
-echo 'The official CyberGhost Linux client and a working VPN profile are still required. See README.md.'
+echo 'A working VPN profile is required. The official CyberGhost Linux client is required for live directory discovery, not saved-endpoint activation. See README.md.'

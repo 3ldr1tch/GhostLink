@@ -418,164 +418,59 @@ class NetworkManagerVPN:
         # compatibility with differing nmcli output behavior.
         return remote.replace("\\:", ":").strip()
 
+    @staticmethod
+    def _normalized_snapshot(values: dict[str, str]) -> dict[str, str]:
+        result = dict(values)
+        if "remote" in result:
+            result["remote"] = result["remote"].replace(r"\:", ":")
+        return result
+
+    def _modify_remote(self, operation: str, value: str) -> None:
+        result = run_command(
+            ["nmcli", "connection", "modify", self.profile, operation, value],
+            timeout=30,
+        )
+        if result.returncode:
+            raise RuntimeError("NetworkManager remote modification failed.")
+
+    def _restore_remote(self, before: dict[str, str]) -> None:
+        # Inspect first: never blindly overwrite an uncertain profile.
+        current = self._normalized_snapshot(self.snapshot())
+        if not current:
+            raise RuntimeError("Empty VPN data during rollback.")
+        if current.get("remote") != before.get("remote"):
+            if "remote" in current:
+                self._modify_remote("-vpn.data", "remote")
+            if "remote" in before:
+                self._modify_remote("+vpn.data", f"remote={before['remote']}")
+        if self._normalized_snapshot(self.snapshot()) != before:
+            raise RuntimeError("Restored VPN data does not match baseline.")
+
     def set_remote(self, hostname: str) -> str:
-        """
-        Change ONLY vpn.data["remote"].
-
-        All other VPN dictionary entries remain owned by
-        NetworkManager and are never rewritten by this app.
-        """
-
+        """Change only remote; verify update or attempt verified rollback."""
         endpoint = f"{hostname}:443"
-
-        before = self.snapshot()
-
-        if not before:
+        before = self._normalized_snapshot(self.snapshot())
+        if not before or not before.get("remote"):
+            raise RuntimeError("NetworkManager returned no saved VPN remote; no changes made.")
+        expected = {**before, "remote": endpoint}
+        try:
+            self._modify_remote("-vpn.data", "remote")
+            self._modify_remote("+vpn.data", f"remote={endpoint}")
+            if self._normalized_snapshot(self.snapshot()) != expected:
+                raise RuntimeError("VPN data verification failed.")
+        except Exception as update_error:
+            try:
+                self._restore_remote(before)
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "VPN remote update failed; rollback failed or could not be verified. "
+                    "Inspect the NetworkManager profile before connecting. "
+                    "VPN activation was not attempted."
+                ) from rollback_error
             raise RuntimeError(
-                "NetworkManager returned no VPN data for "
-                f'"{self.profile}".'
-            )
-
-        # Remove only the dictionary entry named "remote".
-        #
-        # nmcli documents '-' on multi-valued properties as
-        # removing selected items. For dictionary properties,
-        # the key identifies the item.
-
-        remove_result = run_command(
-            [
-                "nmcli",
-                "connection",
-                "modify",
-                self.profile,
-                "-vpn.data",
-                "remote",
-            ],
-            timeout=30,
-        )
-
-        if remove_result.returncode != 0:
-            raise RuntimeError(
-                "Could not remove the old NetworkManager "
-                "remote entry.\n\n"
-                + (
-                    remove_result.stderr.strip()
-                    or remove_result.stdout.strip()
-                    or "Unknown nmcli error."
-                )
-            )
-
-        # Add ONLY the replacement remote entry.
-        #
-        # Because subprocess receives arguments directly,
-        # endpoint does not pass through a shell and does not
-        # require shell quoting/escaping here.
-
-        add_result = run_command(
-            [
-                "nmcli",
-                "connection",
-                "modify",
-                self.profile,
-                "+vpn.data",
-                f"remote={endpoint}",
-            ],
-            timeout=30,
-        )
-
-        if add_result.returncode != 0:
-            # Attempt to restore the previous remote if the
-            # add operation unexpectedly fails.
-
-            old_remote = before.get("remote")
-
-            if old_remote:
-                old_remote = old_remote.replace("\\:", ":")
-
-                run_command(
-                    [
-                        "nmcli",
-                        "connection",
-                        "modify",
-                        self.profile,
-                        "+vpn.data",
-                        f"remote={old_remote}",
-                    ],
-                    timeout=30,
-                )
-
-            raise RuntimeError(
-                "Could not store the new NetworkManager "
-                "remote entry.\n\n"
-                + (
-                    add_result.stderr.strip()
-                    or add_result.stdout.strip()
-                    or "Unknown nmcli error."
-                )
-            )
-
-        after = self.snapshot()
-
-        stored_remote = after.get("remote")
-
-        if stored_remote:
-            stored_remote = stored_remote.replace("\\:", ":")
-
-        # ----------------------------------------------------
-        # Guardrail 1:
-        # Requested remote must match.
-        # ----------------------------------------------------
-
-        if stored_remote != endpoint:
-            raise RuntimeError(
-                "NetworkManager did not store the requested "
-                "remote.\n\n"
-                f"Requested: {endpoint}\n"
-                f"Stored: {stored_remote or '(none)'}\n\n"
+                "VPN remote update failed; original VPN data restored and verified. "
                 "VPN activation was not attempted."
-            )
-
-        # ----------------------------------------------------
-        # Guardrail 2:
-        # Every pre-existing VPN dictionary value other than
-        # "remote" must be identical before and after.
-        # ----------------------------------------------------
-
-        protected_before = {
-            key: value
-            for key, value in before.items()
-            if key != "remote"
-        }
-
-        protected_after = {
-            key: value
-            for key, value in after.items()
-            if key != "remote"
-        }
-
-        if protected_before != protected_after:
-            changed_keys = sorted(
-                set(protected_before)
-                | set(protected_after)
-            )
-
-            differences: list[str] = []
-
-            for key in changed_keys:
-                old_value = protected_before.get(key)
-                new_value = protected_after.get(key)
-
-                if old_value != new_value:
-                    differences.append(key)
-
-            raise RuntimeError(
-                "Safety check failed: changing the VPN remote "
-                "also changed other NetworkManager VPN data.\n\n"
-                "Changed keys: "
-                + ", ".join(differences)
-                + "\n\nVPN activation was not attempted."
-            )
-
+            ) from update_error
         return endpoint
 
     def connect(self) -> None:
