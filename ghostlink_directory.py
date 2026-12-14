@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import re
+import logging
+import random
+import time
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -48,42 +51,56 @@ class CyberGhostDirectory:
         self.binary = binary
         self.runtime_home = runtime_home
 
-    def _command(
-        self,
-        *arguments: str,
-        timeout: int = 90,
-    ) -> subprocess.CompletedProcess:
+    def _command(self, *arguments: str, timeout: float = 15) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [
-                "env",
-                f"HOME={self.runtime_home}",
-                str(self.binary),
-                "--openvpn",
-                *arguments,
-            ],
+            ["env", f"HOME={self.runtime_home}", str(self.binary),
+             "--openvpn", *arguments],
             timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
 
+    def _request(self, parser, *arguments: str):
+        deadline = time.monotonic() + 50
+        last = "deadline exceeded"
+        attempts = 0
+        for attempt in range(1, 4):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            attempts = attempt
+            try:
+                result = self._command(*arguments, timeout=min(15, remaining))
+            except subprocess.TimeoutExpired:
+                last = "request timed out"
+            except OSError as exc:
+                raise RuntimeError("CyberGhost directory client could not execute.") from exc
+            else:
+                if result.returncode == 0:
+                    try:
+                        return parser(result)
+                    except RuntimeError:
+                        last = "no usable directory rows"
+                else:
+                    output = (result.stdout + "\n" + result.stderr).lower()
+                    if re.search(r"\b999\b", output):
+                        last = "upstream error 999"
+                    elif "jsondecodeerror" in output:
+                        last = "invalid upstream JSON response"
+                    elif any(marker in output for marker in ("timed out", "timeout", "connection reset", "temporary failure", "connection refused")):
+                        last = "transient network failure"
+                    else:
+                        raise RuntimeError(f"CyberGhost directory request failed (exit {result.returncode}); not retried.")
+            logging.getLogger(__name__).warning("Directory attempt %d/3: %s", attempt, last)
+            if attempt < 3:
+                delay = 2 ** (attempt - 1) + random.uniform(0, 0.25)
+                if time.monotonic() + delay >= deadline:
+                    break
+                time.sleep(delay)
+        raise RuntimeError(f"CyberGhost directory unavailable after {attempts} attempt(s): {last}.")
+
     def get_countries(self) -> list[dict[str, str]]:
-        result = self._command(
-            "--traffic",
-            "--country-code",
-        )
+        return self._request(self._parse_countries, "--traffic", "--country-code")
 
-        if result.returncode != 0:
-            combined = "\n".join(
-                value
-                for value in (
-                    result.stdout.strip(),
-                    result.stderr.strip(),
-                )
-                if value
-            )
-            raise RuntimeError(
-                combined
-                or "CyberGhost could not retrieve the country list."
-            )
-
+    def _parse_countries(self, result: subprocess.CompletedProcess) -> list[dict[str, str]]:
         countries: list[dict[str, str]] = []
 
         for row in parse_table_rows(result.stdout):
@@ -109,41 +126,10 @@ class CyberGhostDirectory:
 
         return countries
 
-    def get_cities(
-        self,
-        country_code: str,
-    ) -> list[dict[str, Any]]:
-        result = self._command(
-            "--traffic",
-            "--country-code",
-            country_code.lower(),
-        )
+    def get_cities(self, country_code: str) -> list[dict[str, Any]]:
+        return self._request(self._parse_cities, "--traffic", "--country-code", country_code.lower())
 
-        if result.returncode != 0:
-            combined = "\n".join(
-                value
-                for value in (
-                    result.stdout.strip(),
-                    result.stderr.strip(),
-                )
-                if value
-            )
-
-            if "JSONDecodeError" in combined:
-                raise RuntimeError(
-                    "CyberGhost did not return usable location "
-                    "data for this country.\n\n"
-                    "This may mean the country currently has no "
-                    "CyberGhost traffic locations, or the "
-                    "CyberGhost directory API returned an "
-                    "invalid/transient response."
-                )
-
-            raise RuntimeError(
-                combined
-                or "CyberGhost could not validate this country."
-            )
-
+    def _parse_cities(self, result: subprocess.CompletedProcess) -> list[dict[str, Any]]:
         rows = parse_table_rows(result.stdout)
 
         cities: list[dict[str, Any]] = []
@@ -183,34 +169,10 @@ class CyberGhostDirectory:
 
         return cities
 
-    def get_servers(
-        self,
-        country_code: str,
-        city: str,
-    ) -> list[dict[str, Any]]:
-        result = self._command(
-            "--traffic",
-            "--country-code",
-            country_code.lower(),
-            "--city",
-            city.lower(),
-        )
+    def get_servers(self, country_code: str, city: str) -> list[dict[str, Any]]:
+        return self._request(self._parse_servers, "--traffic", "--country-code", country_code.lower(), "--city", city.lower())
 
-        if result.returncode != 0:
-            combined = "\n".join(
-                value
-                for value in (
-                    result.stdout.strip(),
-                    result.stderr.strip(),
-                )
-                if value
-            )
-
-            raise RuntimeError(
-                combined
-                or "CyberGhost could not retrieve servers."
-            )
-
+    def _parse_servers(self, result: subprocess.CompletedProcess) -> list[dict[str, Any]]:
         rows = parse_table_rows(result.stdout)
 
         servers: list[dict[str, Any]] = []
@@ -260,7 +222,7 @@ class CyberGhostDirectory:
         if not servers:
             raise RuntimeError(
                 f"No usable server instances were returned "
-                f"for {city}."
+                "for this city."
             )
 
         return servers
@@ -270,4 +232,3 @@ class CyberGhostDirectory:
     countries = get_countries
     cities = get_cities
     servers = get_servers
-

@@ -6,6 +6,9 @@ from ghostlink_directory import CyberGhostDirectory
 
 class DirectoryTests(unittest.TestCase):
     def setUp(self):
+        sleeper = patch("ghostlink_directory.time.sleep")
+        sleeper.start()
+        self.addCleanup(sleeper.stop)
         self.directory = CyberGhostDirectory(Path('/fake/client'), Path('/fake/home'))
 
     def response(self, output, code=0):
@@ -40,6 +43,45 @@ class DirectoryTests(unittest.TestCase):
         run.return_value = self.response('')
         with self.assertRaises(RuntimeError):
             self.directory.get_servers('de','berlin')
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_retry_999(self, run):
+        run.side_effect = [self.response('error 999', 1), self.response('| 1 | Germany | DE |')]
+        self.assertEqual(self.directory.countries()[0]['code'], 'de')
+        self.assertEqual(run.call_count, 2)
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_timeout_recovery(self, run):
+        run.side_effect = [subprocess.TimeoutExpired('client', 15), self.response('| 1 | Germany | DE |')]
+        self.directory.countries()
+        self.assertEqual(run.call_count, 2)
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_permanent(self, run):
+        run.return_value = self.response('invalid argument', 2)
+        with self.assertRaisesRegex(RuntimeError, 'not retried'):
+            self.directory.countries()
+        self.assertEqual(run.call_count, 1)
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_exhaustion(self, run):
+        run.return_value = self.response('error 999', 1)
+        with self.assertRaisesRegex(RuntimeError, '3 attempt'):
+            self.directory.countries()
+        self.assertEqual(run.call_count, 3)
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_empty_recovery(self, run):
+        run.side_effect = [self.response(''), self.response('| 1 | Germany | DE |')]
+        self.directory.countries()
+        self.assertEqual(run.call_count, 2)
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_missing_binary(self, run):
+        run.side_effect = FileNotFoundError()
+        with self.assertRaisesRegex(RuntimeError, 'could not execute'):
+            self.directory.countries()
+        self.assertEqual(run.call_count, 1)
 
 if __name__ == '__main__':
     unittest.main()
