@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 mode=${1:-}
 [[ -z $mode || $mode == --skip-system ]] || { echo 'Usage: ./install.sh [--skip-system]'; exit 2; }
-for f in ghostlink-gui.py ghostlink-cli.py install-launcher.py icons/ghost.svg; do
+for f in ghostlink-gui.py ghostlink-cli.py ghostlink_directory.py install-launcher.py icons/ghost.svg; do
   [[ -f $root/$f ]] || { echo "Missing source: $f" >&2; exit 1; }
 done
 if [[ $mode != --skip-system ]]; then
@@ -42,6 +42,7 @@ else
 fi
 "$py" -c 'from PySide6.QtWidgets import QApplication, QSystemTrayIcon; from PySide6.QtCore import QLockFile'
 install -m 755 "$root/ghostlink-gui.py" "$root/ghostlink-cli.py" "$root/install-launcher.py" "$app/"
+install -m 644 "$root/ghostlink_directory.py" "$app/"
 mkdir -p "$app/icons"
 cp -a "$root/icons/." "$app/icons/"
 "$py" "$app/install-launcher.py"

@@ -366,3 +366,5 @@ The launcher installer also creates `ghostlink` and `ghostlink-cli` in `~/.local
 ### Connect without live discovery
 
 If CyberGhost's directory is unavailable, use **Connect to saved endpoint** in the GUI after the current discovery operation finishes, or run `ghostlink-cli --connect-saved` (from a checkout: `python3 ghostlink-cli.py --connect-saved`). This activates the existing NetworkManager profile without changing its saved remote or other settings. If already active, it leaves the VPN connected. The CLI fallback does not require the official directory client. A working saved VPN profile is still required. This does not guarantee that a saved server remains available.
+
+The GUI and CLI share `ghostlink_directory.py` for live OpenVPN traffic directory requests and parsing. Keep this module alongside both entry points when running from a checkout. Explicit protocol selection does not guarantee upstream availability.

@@ -24,6 +24,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from ghostlink_directory import CyberGhostDirectory as Directory
+
 APP_NAME = "GhostLink"
 NM_PROFILE = os.environ.get("CG_SWITCHER_NM_PROFILE", "CyberGhost - Dynamic")
 CG_BINARY_ENV = "CYBERGHOST_BIN"
@@ -57,77 +59,6 @@ def discover_cyberghost_binary() -> Path | None:
                 if p.is_file() and os.access(p, os.X_OK):
                     return p.resolve()
     return None
-
-def parse_rows(output: str) -> list[list[str]]:
-    rows = []
-    for line in output.splitlines():
-        line = line.strip()
-        if not line.startswith("|"):
-            continue
-        row = [x.strip() for x in line.strip("|").split("|")]
-        if row and row[0].isdigit():
-            rows.append(row)
-    return rows
-
-def valid_instance(value: str) -> bool:
-    return bool(re.fullmatch(r"[a-z0-9-]+-s\d+-i\d+", value.lower()))
-
-class Directory:
-    def __init__(self, binary: Path, runtime_home: Path):
-        self.binary, self.runtime_home = binary, runtime_home
-
-    def call(self, *args: str) -> str:
-        cp = run(["env", f"HOME={self.runtime_home}", str(self.binary), *args], 90)
-        if cp.returncode:
-            detail = "\n".join(x for x in (cp.stdout.strip(), cp.stderr.strip()) if x)
-            raise RuntimeError(detail or "CyberGhost directory request failed.")
-        return cp.stdout
-
-    def countries(self) -> list[dict[str, str]]:
-        result = []
-        for row in parse_rows(self.call("--traffic", "--country-code")):
-            if len(row) < 3:
-                continue
-            name = row[1].strip()
-            code = row[2].strip().upper()
-            if name and re.fullmatch(r"[A-Z]{2}", code):
-                result.append({"code": code.lower(), "name": name})
-        result.sort(key=lambda x: x["name"].casefold())
-        if not result:
-            raise RuntimeError("No usable countries were returned by CyberGhost.")
-        return result
-
-    def cities(self, code: str) -> list[dict[str, Any]]:
-        result = []
-        for row in parse_rows(self.call("--country-code", code.lower())):
-            if len(row) < 4:
-                continue
-            try:
-                result.append({"name": row[1], "instances": int(row[2]),
-                               "load": int(row[3].replace("%", "").strip())})
-            except ValueError:
-                pass
-        if not result:
-            raise RuntimeError("No usable cities were returned. The country may have no current "
-                               "CyberGhost locations, or the directory API may have failed.")
-        return result
-
-    def servers(self, code: str, city: str) -> list[dict[str, Any]]:
-        result = []
-        for row in parse_rows(self.call("--country-code", code.lower(), "--city", city.lower())):
-            if len(row) < 4:
-                continue
-            instance = row[2].lower()
-            try:
-                load = int(row[3].replace("%", "").strip())
-            except ValueError:
-                continue
-            if valid_instance(instance) and 0 <= load <= 100:
-                result.append({"instance": instance, "load": load})
-        result.sort(key=lambda x: (x["load"], x["instance"]))
-        if not result:
-            raise RuntimeError(f"No usable servers returned for {city}.")
-        return result
 
 class NetworkManagerVPN:
     def __init__(self, profile: str):
