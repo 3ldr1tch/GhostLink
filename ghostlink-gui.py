@@ -949,6 +949,12 @@ class MainWindow(QMainWindow):
             2,
         )
 
+        self.directory_state_label = QLabel("Directory: not loaded")
+        self.directory_state_label.setWordWrap(True)
+        self.directory_state_label.setTextFormat(Qt.TextFormat.PlainText)
+        location_layout.addWidget(self.directory_state_label, 4, 0, 1, 2)
+        self._directory_states = {}
+
         layout.addWidget(location_frame)
 
         # Selected-server panel
@@ -1162,8 +1168,30 @@ class MainWindow(QMainWindow):
         self.country_combo.setEnabled(False)
         self.country_combo.blockSignals(False)
 
+    def _directory_state(self, level, rows=None, error=None):
+        levels = ("Countries", "Cities", "Servers")
+        for child in levels[levels.index(level) + 1:]:
+            self._directory_states.pop(child, None)
+        if error is not None:
+            state = f"unavailable — {error}. Refresh to retry. Saved endpoint remains usable."
+        elif rows is None:
+            state = "loading…"
+        elif "cached_at" in rows[0]:
+            stamp = datetime.fromtimestamp(rows[0]["cached_at"], timezone.utc)
+            minutes = max(0, int((datetime.now(timezone.utc) - stamp).total_seconds() / 60))
+            age = f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60} min"
+            state = f"cached ({age} old when loaded; availability unverified)"
+        else:
+            state = "live"
+        self._directory_states[level] = state
+        self.directory_state_label.setText("\n".join(
+            f"{key}: {self._directory_states[key]}" for key in levels if key in self._directory_states
+        ))
+
     def _load_countries(self) -> None:
+        self._directory_state("Countries")
         if not self.directory:
+            self._directory_state("Countries", error="CyberGhost client unavailable")
             self.country_combo.blockSignals(True)
             self.country_combo.clear()
             self.country_combo.addItem(
@@ -1190,6 +1218,7 @@ class MainWindow(QMainWindow):
         countries: list[dict[str, str]],
     ) -> None:
         self._set_busy(False)
+        self._directory_state("Countries", countries)
 
         self.country_combo.blockSignals(True)
         self.country_combo.clear()
@@ -1254,15 +1283,7 @@ class MainWindow(QMainWindow):
             "Country list unavailable"
         )
 
-        QMessageBox.warning(
-            self,
-            "Country list unavailable",
-            (
-                "CyberGhost could not provide its current "
-                "country list. You can still use Connect to saved endpoint.\n\n"
-                f"{message}"
-            ),
-        )
+        self._directory_state("Countries", error=message)
 
     def _country_changed(self) -> None:
         data = self.country_combo.currentData()
@@ -1327,6 +1348,7 @@ class MainWindow(QMainWindow):
             True,
             f"Validating {name}…",
         )
+        self._directory_state("Cities")
 
         self._start_worker(
             lambda: self.directory.get_cities(code),
@@ -1339,6 +1361,7 @@ class MainWindow(QMainWindow):
         cities: list[dict[str, Any]],
     ) -> None:
         self._set_busy(False)
+        self._directory_state("Cities", cities)
 
         if (
             not self.current_country_code
@@ -1444,16 +1467,7 @@ class MainWindow(QMainWindow):
             "Country validation failed"
         )
 
-        QMessageBox.warning(
-            self,
-            "Country unavailable",
-            (
-                f"{name} could not be validated.\n\n"
-                f"{message}\n\n"
-                "The application will not permanently mark "
-                "this country as unsupported."
-            ),
-        )
+        self._directory_state("Cities", error=message)
 
     # --------------------------------------------------------
     # City/server loading
@@ -1486,6 +1500,7 @@ class MainWindow(QMainWindow):
             True,
             f"Loading servers for {city_name}…",
         )
+        self._directory_state("Servers")
 
         self._start_worker(
             lambda: self.directory.get_servers(
@@ -1493,14 +1508,26 @@ class MainWindow(QMainWindow):
                 city_name,
             ),
             self._servers_loaded,
-            self._operation_failed,
+            self._servers_failed,
         )
+
+    def _servers_failed(self, message: str) -> None:
+        self._set_busy(False)
+        self.current_servers = []
+        self.server_combo.blockSignals(True)
+        self.server_combo.clear()
+        self.server_combo.blockSignals(False)
+        self.server_combo.setEnabled(False)
+        self._clear_selected_server()
+        self._directory_state("Servers", error=message)
+        self.status_value.setText("Server directory unavailable")
 
     def _servers_loaded(
         self,
         servers: list[dict[str, Any]],
     ) -> None:
         self._set_busy(False)
+        self._directory_state("Servers", servers)
 
         self.current_servers = servers
 
@@ -1810,6 +1837,7 @@ class MainWindow(QMainWindow):
                 True,
                 f"Refreshing servers for {city_name}…",
             )
+            self._directory_state("Servers")
 
             self._start_worker(
                 lambda: self.directory.get_servers(
@@ -1817,7 +1845,7 @@ class MainWindow(QMainWindow):
                     city_name,
                 ),
                 self._servers_loaded,
-                self._operation_failed,
+                self._servers_failed,
             )
 
             return
@@ -1831,6 +1859,7 @@ class MainWindow(QMainWindow):
                 True,
                 f"Revalidating {country_data['name']}…",
             )
+            self._directory_state("Cities")
 
             self._start_worker(
                 lambda: self.directory.get_cities(code),
