@@ -755,6 +755,9 @@ class MainWindow(QMainWindow):
         self.worker: Worker | None = None
 
         self._busy = False
+        self._directory_busy = False
+        self.directory_thread = None
+        self.directory_worker = None
         self._quitting = False
         self._tray_state = None
         self._build_ui()
@@ -856,7 +859,7 @@ class MainWindow(QMainWindow):
             self.tray.showMessage(APP_NAME, label, QSystemTrayIcon.MessageIcon.Information, 3000)
 
     def _quit_app(self) -> None:
-        if self._busy or self.worker_thread is not None:
+        if self._busy or self.worker_thread is not None or self._directory_busy or self.directory_thread is not None:
             self.tray.showMessage(APP_NAME, "Wait for the current operation to finish before quitting.")
             return
         self._quitting = True
@@ -1189,6 +1192,12 @@ class MainWindow(QMainWindow):
         ))
 
     def _load_countries(self) -> None:
+        if self._directory_busy or self.directory_thread is not None:
+            return
+        self.country_combo.blockSignals(True)
+        self.country_combo.clear()
+        self.country_combo.blockSignals(False)
+        self._country_changed()
         self._directory_state("Countries")
         if not self.directory:
             self._directory_state("Countries", error="CyberGhost client unavailable")
@@ -1202,12 +1211,12 @@ class MainWindow(QMainWindow):
             self.country_combo.blockSignals(False)
             return
 
-        self._set_busy(
+        self._set_directory_busy(
             True,
             "Loading CyberGhost countries…",
         )
 
-        self._start_worker(
+        self._start_directory_worker(
             self.directory.get_countries,
             self._countries_loaded,
             self._countries_failed,
@@ -1217,7 +1226,7 @@ class MainWindow(QMainWindow):
         self,
         countries: list[dict[str, str]],
     ) -> None:
-        self._set_busy(False)
+        self._set_directory_busy(False)
         self._directory_state("Countries", countries)
 
         self.country_combo.blockSignals(True)
@@ -1249,22 +1258,18 @@ class MainWindow(QMainWindow):
                 },
             )
 
-        self.country_combo.setEnabled(True)
         self.country_combo.blockSignals(False)
 
         self.country_state_label.setText(
             f"Loaded {len(countries)} countries (cached; availability unverified)." if "cached_at" in countries[0] else f"Loaded {len(countries)} countries directly from CyberGhost."
         )
 
-        self.status_value.setText(
-            "Country list loaded"
-        )
 
     def _countries_failed(
         self,
         message: str,
     ) -> None:
-        self._set_busy(False)
+        self._set_directory_busy(False)
 
         self.country_combo.blockSignals(True)
         self.country_combo.clear()
@@ -1279,13 +1284,12 @@ class MainWindow(QMainWindow):
             "CyberGhost's current country list could not be loaded."
         )
 
-        self.status_value.setText(
-            "Country list unavailable"
-        )
 
         self._directory_state("Countries", error=message)
 
     def _country_changed(self) -> None:
+        if self._directory_busy or self.directory_thread is not None:
+            return
         data = self.country_combo.currentData()
 
         self.city_combo.blockSignals(True)
@@ -1344,13 +1348,13 @@ class MainWindow(QMainWindow):
                 f"Checking CyberGhost availability for {name}…"
             )
 
-        self._set_busy(
+        self._set_directory_busy(
             True,
             f"Validating {name}…",
         )
         self._directory_state("Cities")
 
-        self._start_worker(
+        self._start_directory_worker(
             lambda: self.directory.get_cities(code),
             self._cities_loaded,
             self._country_validation_failed,
@@ -1360,8 +1364,13 @@ class MainWindow(QMainWindow):
         self,
         cities: list[dict[str, Any]],
     ) -> None:
-        self._set_busy(False)
+        self._set_directory_busy(False)
         self._directory_state("Cities", cities)
+        self.server_combo.blockSignals(True)
+        self.server_combo.clear()
+        self.server_combo.blockSignals(False)
+        self.current_servers = []
+        self._clear_selected_server()
 
         if (
             not self.current_country_code
@@ -1405,11 +1414,7 @@ class MainWindow(QMainWindow):
 
         self.city_combo.blockSignals(False)
 
-        self.city_combo.setEnabled(True)
 
-        self.status_value.setText(
-            "Cached locations loaded" if "cached_at" in cities[0] else "Country validated"
-        )
 
         if "cached_at" in cities[0]:
             return
@@ -1435,8 +1440,16 @@ class MainWindow(QMainWindow):
         self,
         message: str,
     ) -> None:
-        self._set_busy(False)
+        self._set_directory_busy(False)
 
+        self.city_combo.blockSignals(True)
+        self.city_combo.clear()
+        self.city_combo.blockSignals(False)
+        self.server_combo.blockSignals(True)
+        self.server_combo.clear()
+        self.server_combo.blockSignals(False)
+        self.current_servers = []
+        self._clear_selected_server()
         name = self.current_country_name or "This country"
 
         cached = None
@@ -1463,9 +1476,6 @@ class MainWindow(QMainWindow):
                 "an error."
             )
 
-        self.status_value.setText(
-            "Country validation failed"
-        )
 
         self._directory_state("Cities", error=message)
 
@@ -1474,6 +1484,8 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------
 
     def _city_changed(self) -> None:
+        if self._directory_busy or self.directory_thread is not None:
+            return
         city = self.city_combo.currentData()
 
         self.server_combo.blockSignals(True)
@@ -1496,13 +1508,13 @@ class MainWindow(QMainWindow):
         city_name = city["name"]
         code = self.current_country_code
 
-        self._set_busy(
+        self._set_directory_busy(
             True,
             f"Loading servers for {city_name}…",
         )
         self._directory_state("Servers")
 
-        self._start_worker(
+        self._start_directory_worker(
             lambda: self.directory.get_servers(
                 code,
                 city_name,
@@ -1512,7 +1524,7 @@ class MainWindow(QMainWindow):
         )
 
     def _servers_failed(self, message: str) -> None:
-        self._set_busy(False)
+        self._set_directory_busy(False)
         self.current_servers = []
         self.server_combo.blockSignals(True)
         self.server_combo.clear()
@@ -1520,13 +1532,12 @@ class MainWindow(QMainWindow):
         self.server_combo.setEnabled(False)
         self._clear_selected_server()
         self._directory_state("Servers", error=message)
-        self.status_value.setText("Server directory unavailable")
 
     def _servers_loaded(
         self,
         servers: list[dict[str, Any]],
     ) -> None:
-        self._set_busy(False)
+        self._set_directory_busy(False)
         self._directory_state("Servers", servers)
 
         self.current_servers = servers
@@ -1565,11 +1576,7 @@ class MainWindow(QMainWindow):
 
         self.server_combo.blockSignals(False)
 
-        self.server_combo.setEnabled(True)
 
-        self.status_value.setText(
-            f"Loaded {len(servers)} cached servers" if "cached_at" in servers[0] else f"Loaded {len(servers)} servers"
-        )
 
         self._server_changed()
 
@@ -1601,6 +1608,7 @@ class MainWindow(QMainWindow):
         return data
 
     def _server_changed(self) -> None:
+        self._update_controls()
         data = self.server_combo.currentData()
 
         if not data:
@@ -1652,6 +1660,7 @@ class MainWindow(QMainWindow):
         )
 
     def _clear_selected_server(self) -> None:
+        self.connect_button.setEnabled(False)
         self.selected_server_value.setText("—")
         self.selected_load_value.setText("—")
         self.hostname_value.setText("—")
@@ -1686,6 +1695,8 @@ class MainWindow(QMainWindow):
         self._start_worker(operation, self._connection_complete, self._operation_failed)
 
     def _connect_clicked(self) -> None:
+        if self._busy or self.worker_thread is not None or self._directory_busy or self.directory_thread is not None:
+            return
         server = self._selected_server()
 
         if not server:
@@ -1792,6 +1803,8 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------
 
     def _disconnect_clicked(self) -> None:
+        if self._busy or self.worker_thread is not None:
+            return
         self._set_busy(
             True,
             "Disconnecting…",
@@ -1820,7 +1833,7 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------
 
     def _refresh_clicked(self) -> None:
-        if self._busy or self.worker_thread is not None:
+        if self._directory_busy or self.directory_thread is not None:
             return
 
         city_data = self.city_combo.currentData()
@@ -1833,13 +1846,13 @@ class MainWindow(QMainWindow):
             city_name = city_data["name"]
             code = self.current_country_code
 
-            self._set_busy(
+            self._set_directory_busy(
                 True,
                 f"Refreshing servers for {city_name}…",
             )
             self._directory_state("Servers")
 
-            self._start_worker(
+            self._start_directory_worker(
                 lambda: self.directory.get_servers(
                     code,
                     city_name,
@@ -1855,13 +1868,13 @@ class MainWindow(QMainWindow):
         if country_data and self.directory:
             code = country_data["code"]
 
-            self._set_busy(
+            self._set_directory_busy(
                 True,
                 f"Revalidating {country_data['name']}…",
             )
             self._directory_state("Cities")
 
-            self._start_worker(
+            self._start_directory_worker(
                 lambda: self.directory.get_cities(code),
                 self._cities_loaded,
                 self._country_validation_failed,
@@ -1873,7 +1886,8 @@ class MainWindow(QMainWindow):
             self._load_countries()
             return
 
-        self._refresh_connection_info()
+        if not self._busy and self.worker_thread is None:
+            self._refresh_connection_info()
 
     # --------------------------------------------------------
     # Status
@@ -2066,8 +2080,7 @@ class MainWindow(QMainWindow):
         error_callback: Callable[[str], None],
     ) -> None:
         if (
-            self.worker_thread
-            and self.worker_thread.isRunning()
+            self.worker_thread is not None
         ):
             return
 
@@ -2098,8 +2111,49 @@ class MainWindow(QMainWindow):
     def _worker_finished(self) -> None:
         self.worker_thread = None
         self.worker = None
-        self.saved_connect_button.setEnabled(not self._busy)
+        self._update_controls()
         self._poll_tray()
+
+    def _start_directory_worker(
+        self,
+        function: Callable[[], Any],
+        success_callback: Callable[[Any], None],
+        error_callback: Callable[[str], None],
+    ) -> None:
+        if (
+            self.directory_thread is not None
+        ):
+            return
+
+        thread = QThread(self)
+        worker = Worker(function)
+
+        worker.moveToThread(thread)
+
+        thread.started.connect(worker.run)
+
+        worker.finished.connect(success_callback)
+        worker.failed.connect(error_callback)
+
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._directory_worker_finished)
+
+        self.directory_thread = thread
+        self.directory_worker = worker
+
+        thread.start()
+
+    def _directory_worker_finished(self) -> None:
+        self.directory_thread = None
+        self.directory_worker = None
+        self._update_controls()
+
 
     def _operation_failed(
         self,
@@ -2129,27 +2183,26 @@ class MainWindow(QMainWindow):
         message: str | None = None,
     ) -> None:
         self._busy = busy
-        if hasattr(self, "tray_disconnect"):
-            self.tray_disconnect.setEnabled(not busy and self._tray_state == "connected" and self.worker_thread is None)
-        self.country_combo.setEnabled(not busy)
-
-        self.city_combo.setEnabled(
-            not busy
-            and self.city_combo.count() > 0
-        )
-
-        self.server_combo.setEnabled(
-            not busy
-            and self.server_combo.count() > 0
-        )
-
-        self.saved_connect_button.setEnabled(not busy and self.worker_thread is None)
-        self.connect_button.setEnabled(not busy)
-        self.disconnect_button.setEnabled(not busy)
-        self.refresh_button.setEnabled(not busy)
-
+        self._update_controls()
         if busy and message:
             self.status_value.setText(message)
+
+    def _set_directory_busy(self, busy, message=None):
+        self._directory_busy = busy
+        self._update_controls()
+
+    def _update_controls(self):
+        vpn = self._busy or self.worker_thread is not None
+        directory = self._directory_busy or self.directory_thread is not None
+        if hasattr(self, "tray_disconnect"):
+            self.tray_disconnect.setEnabled(not vpn and self._tray_state == "connected")
+        self.country_combo.setEnabled(not directory and self.country_combo.count() > 1)
+        self.city_combo.setEnabled(not directory and self.city_combo.count() > 1)
+        self.server_combo.setEnabled(not directory and self.server_combo.count() > 0)
+        self.saved_connect_button.setEnabled(not vpn)
+        self.disconnect_button.setEnabled(not vpn)
+        self.connect_button.setEnabled(not vpn and not directory and bool(self.server_combo.currentData()))
+        self.refresh_button.setEnabled(not directory)
 
     # --------------------------------------------------------
     # Shutdown
@@ -2160,7 +2213,7 @@ class MainWindow(QMainWindow):
             self.hide()
             event.ignore()
             return
-        if self.worker_thread is not None or self._busy:
+        if self.worker_thread is not None or self._busy or self.directory_thread is not None or self._directory_busy:
             event.ignore()
             return
         self.tray_timer.stop()
