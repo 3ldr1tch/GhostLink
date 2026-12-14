@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from ghostlink_directory import CyberGhostDirectory
+from ghostlink_directory import CyberGhostDirectory, live_server_pool
 
 class DirectoryTests(unittest.TestCase):
     def setUp(self):
@@ -104,6 +104,24 @@ class DirectoryTests(unittest.TestCase):
         run.return_value = self.response('error 999', 1)
         with self.assertRaises(RuntimeError):
             self.directory.countries()
+
+    @patch('ghostlink_directory.subprocess.run')
+    def test_cached_loads_removed(self, run):
+        run.return_value = self.response('| 1 | Berlin | 2 | 60% |')
+        self.directory.get_cities('de')
+        run.return_value = self.response('| 1 | Berlin | berlin-s405-i01 | 70% |')
+        self.directory.get_servers('de', 'Berlin')
+        run.return_value = self.response('error 999', 1)
+        for row in self.directory.get_cities('de') + self.directory.get_servers('de', 'Berlin'):
+            self.assertIsNone(row['load'])
+            self.assertIn('cached_at', row)
+
+    def test_live_pool(self):
+        rows = [{'instance': 'berlin-s405-i01', 'load': 70},
+                {'instance': 'berlin-s405-i02', 'load': 20}]
+        self.assertEqual(live_server_pool(rows, 1), [rows[1]])
+        self.assertEqual(live_server_pool([rows[0], {**rows[1], 'cached_at': 1}]), [])
+        self.assertEqual(live_server_pool([{**rows[0], 'load': None}]), [])
 
 if __name__ == '__main__':
     unittest.main()

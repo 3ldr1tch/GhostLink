@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from ghostlink_directory import CyberGhostDirectory as Directory
+from ghostlink_directory import CyberGhostDirectory as Directory, live_server_pool
 
 APP_NAME = "GhostLink"
 NM_PROFILE = os.environ.get("CG_SWITCHER_NM_PROFILE", "CyberGhost - Dynamic")
@@ -36,10 +36,12 @@ def run(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
                           text=True, timeout=timeout)
 
 def discover_cyberghost_binary() -> Path | None:
-    if value := os.environ.get(CG_BINARY_ENV):
+    if (value := os.environ.get(CG_BINARY_ENV)) is not None:
         p = Path(value).expanduser()
         if p.is_file() and os.access(p, os.X_OK):
             return p.resolve()
+
+        return None
 
     if found := shutil.which("cyberghostvpn"):
         return Path(found).resolve()
@@ -219,7 +221,7 @@ def main() -> int:
 
     binary = discover_cyberghost_binary()
     if not binary:
-        print(f"ERROR: official CyberGhost client not found. Set {CG_BINARY_ENV} "
+        print(f"ERROR: invalid {CG_BINARY_ENV} override." if CG_BINARY_ENV in os.environ else f"ERROR: official CyberGhost client not found. Set {CG_BINARY_ENV} "
               "to its executable path.", file=sys.stderr)
         return 1
 
@@ -250,15 +252,22 @@ def main() -> int:
 
         print(f"\nLoading live servers for {city['name']}...")
         servers = directory.servers(code, city["name"])
-        pool_size = min(LOW_LOAD_POOL, len(servers))
-        selection = choose("Server", ([] if "cached_at" in servers[0] else [
+        pool = live_server_pool(servers, LOW_LOAD_POOL)
+        pool_size = len(pool)
+        selection = choose("Server", ([] if not pool else [
             (f"Automatic — random from {pool_size} lowest-load servers",
              {"automatic": True})
         ]) + [
             (f"{s['instance']} — " + ("cached; load unknown" if "cached_at" in s else f"{s['load']}%"), s) for s in servers
         ])
 
-        server = random.choice(servers[:pool_size]) if selection.get("automatic") else selection
+        if selection.get("automatic"):
+            pool = live_server_pool(servers, LOW_LOAD_POOL)
+            if not pool:
+                raise RuntimeError("Automatic selection requires live server loads.")
+            server = random.choice(pool)
+        else:
+            server = selection
         instance, load = server["instance"], server["load"]
         hostname = f"{instance}.cg-dialup.net"
 

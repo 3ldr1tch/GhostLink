@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from ghostlink_directory import CyberGhostDirectory, is_valid_instance_name
+from ghostlink_directory import CyberGhostDirectory, is_valid_instance_name, live_server_pool
 
 from PySide6.QtCore import QObject, QThread, Qt, Signal, QTimer, QProcess, QLockFile, QStandardPaths, QProcessEnvironment
 from PySide6.QtGui import QIcon
@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon, QMenu,
     QApplication,
     QComboBox,
+    QProxyStyle,
+    QStyle,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -36,6 +38,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+
+class BoundedComboStyle(QProxyStyle):
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_ComboBox_Popup:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
 
 
 # ============================================================
@@ -81,11 +90,13 @@ def run_command(
 def discover_cyberghost_binary() -> tuple[Path | None, str]:
     env_value = os.environ.get(CG_BINARY_ENV)
 
-    if env_value:
+    if env_value is not None:
         candidate = Path(env_value).expanduser()
 
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate.resolve(), f"${CG_BINARY_ENV}"
+
+        return None, f"Invalid ${CG_BINARY_ENV} override"
 
     path_binary = shutil.which("cyberghostvpn")
 
@@ -919,6 +930,10 @@ class MainWindow(QMainWindow):
             self.city_combo,
             self.server_combo,
         ):
+            style = BoundedComboStyle()
+            style.setParent(combo)
+            combo.setStyle(style)
+            combo.setMaxVisibleItems(10)
             combo.setMinimumHeight(38)
 
             combo.setSizePolicy(
@@ -1200,7 +1215,7 @@ class MainWindow(QMainWindow):
         self._country_changed()
         self._directory_state("Countries")
         if not self.directory:
-            self._directory_state("Countries", error="CyberGhost client unavailable")
+            self._directory_state("Countries", error=self.cg_binary_source or "CyberGhost client unavailable")
             self.country_combo.blockSignals(True)
             self.country_combo.clear()
             self.country_combo.addItem(
@@ -1546,12 +1561,9 @@ class MainWindow(QMainWindow):
 
         self.server_combo.clear()
 
-        pool_size = min(
-            LOW_LOAD_POOL,
-            len(servers),
-        )
+        pool_size = len(live_server_pool(servers, LOW_LOAD_POOL))
 
-        if "cached_at" not in servers[0]:
+        if pool_size:
             self.server_combo.addItem(
                 (
                     "Automatic — random from "
@@ -1593,19 +1605,11 @@ class MainWindow(QMainWindow):
             return None
 
         if data.get("automatic"):
-            if not self.current_servers:
-                return None
+            pool = live_server_pool(self.current_servers, LOW_LOAD_POOL)
+            return random.choice(pool) if pool else None
 
-            pool = self.current_servers[
-                :min(
-                    LOW_LOAD_POOL,
-                    len(self.current_servers),
-                )
-            ]
-
-            return random.choice(pool)
-
-        return data
+        return next((row for row in self.current_servers
+                     if {"automatic": False, **row} == data), None)
 
     def _server_changed(self) -> None:
         self._update_controls()
@@ -1616,16 +1620,10 @@ class MainWindow(QMainWindow):
             return
 
         if data.get("automatic"):
-            if not self.current_servers:
+            pool = live_server_pool(self.current_servers, LOW_LOAD_POOL)
+            if not pool:
                 self._clear_selected_server()
                 return
-
-            pool = self.current_servers[
-                :min(
-                    LOW_LOAD_POOL,
-                    len(self.current_servers),
-                )
-            ]
 
             best_load = pool[0]["load"]
 
@@ -1954,7 +1952,7 @@ class MainWindow(QMainWindow):
             failed = True
 
             lines.append(
-                "✗ CyberGhost client: not found"
+                f"✗ CyberGhost client: {self.cg_binary_source}"
             )
 
             lines.append(

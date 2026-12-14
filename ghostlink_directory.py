@@ -49,6 +49,18 @@ def is_valid_instance_name(instance: str) -> bool:
     )
 
 
+def live_server_pool(servers, limit=5):
+    """Only complete live inventories may drive automatic selection."""
+    if not servers or any(
+        "cached_at" in row or type(row.get("load")) is not int
+        or not 0 <= row["load"] <= 100
+        or not is_valid_instance_name(row.get("instance", ""))
+        for row in servers
+    ):
+        return []
+    return sorted(servers, key=lambda row: (row["load"], row["instance"]))[:limit]
+
+
 class CyberGhostDirectory:
     def __init__(self, binary: Path, runtime_home: Path, cache_dir: Path | None = None):
         self.binary = binary
@@ -122,6 +134,8 @@ class CyberGhostDirectory:
                 raise
             for row in rows:
                 row["cached_at"] = stamp
+                if "load" in row:
+                    row["load"] = None
             if rows and "instance" in rows[0]:
                 rows.sort(key=lambda row: row["instance"])
             return rows
