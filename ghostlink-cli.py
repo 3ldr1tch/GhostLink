@@ -12,6 +12,7 @@ vpn.data entries remain unchanged.
 
 from __future__ import annotations
 
+import argparse
 import os
 import random
 import re
@@ -245,7 +246,25 @@ def tunnel_info() -> tuple[str, str]:
             return m.group(1), m.group(2)
     return "None", "None"
 
+def connect_saved(vpn: NetworkManagerVPN) -> int:
+    endpoint = vpn.remote()
+    if not endpoint:
+        raise RuntimeError("The VPN profile has no saved remote endpoint.")
+    print(f"Saved endpoint: {endpoint}")
+    if not vpn.active():
+        vpn.connect()
+    else:
+        print("VPN already active; leaving it connected.")
+    dev, ip = tunnel_info()
+    print(f"Connected\n  Tunnel: {dev}\n  Tunnel IP: {ip}\n  Public IP: {public_ip()}")
+    return 0
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="GhostLink terminal client")
+    parser.add_argument("--connect-saved", action="store_true",
+                        help="Activate the existing VPN profile without discovery or profile changes")
+    args = parser.parse_args()
     print(f"\n{APP_NAME}")
     print("=" * len(APP_NAME))
     print(f"NetworkManager profile: {NM_PROFILE}")
@@ -254,16 +273,23 @@ def main() -> int:
         print("ERROR: nmcli is not installed.", file=sys.stderr)
         return 1
 
-    binary = discover_cyberghost_binary()
-    if not binary:
-        print(f"ERROR: official CyberGhost client not found. Set {CG_BINARY_ENV} "
-              "to its executable path.", file=sys.stderr)
-        return 1
-
     vpn = NetworkManagerVPN(NM_PROFILE)
     if not vpn.exists():
         print(f'ERROR: NetworkManager profile "{NM_PROFILE}" does not exist.',
               file=sys.stderr)
+        return 1
+
+    if args.connect_saved:
+        try:
+            return connect_saved(vpn)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    binary = discover_cyberghost_binary()
+    if not binary:
+        print(f"ERROR: official CyberGhost client not found. Set {CG_BINARY_ENV} "
+              "to its executable path.", file=sys.stderr)
         return 1
 
     runtime_home = Path(tempfile.mkdtemp(prefix=f"cg-switcher-{os.getuid()}-"))

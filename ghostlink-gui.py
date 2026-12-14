@@ -1262,6 +1262,11 @@ class MainWindow(QMainWindow):
 
         layout.addLayout(button_layout)
 
+        self.saved_connect_button = QPushButton("Connect to saved endpoint")
+        self.saved_connect_button.setMinimumHeight(40)
+        self.saved_connect_button.setToolTip("Activate the existing VPN profile without live discovery or changing its endpoint.")
+        layout.addWidget(self.saved_connect_button)
+
         # Status panel
 
         status_frame = QFrame()
@@ -1383,6 +1388,8 @@ class MainWindow(QMainWindow):
         self.connect_button.clicked.connect(
             self._connect_clicked
         )
+
+        self.saved_connect_button.clicked.connect(self._connect_saved_clicked)
 
         self.disconnect_button.clicked.connect(
             self._disconnect_clicked
@@ -1508,7 +1515,7 @@ class MainWindow(QMainWindow):
             "Country list unavailable",
             (
                 "CyberGhost could not provide its current "
-                "country list.\n\n"
+                "country list. You can still use Connect to saved endpoint.\n\n"
                 f"{message}"
             ),
         )
@@ -1878,6 +1885,30 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------
     # Connect
     # --------------------------------------------------------
+
+    def _connect_saved_clicked(self) -> None:
+        if self._busy or self.worker_thread is not None:
+            return
+        self._set_busy(True, "Connecting to saved endpoint…")
+
+        def operation() -> dict[str, str]:
+            if not self.network.profile_exists():
+                raise RuntimeError(f'NetworkManager profile "{NM_PROFILE}" does not exist.')
+            endpoint = self.network.get_current_remote()
+            if not endpoint:
+                raise RuntimeError("The VPN profile has no saved remote endpoint.")
+            if not self.network.is_connected():
+                self.network.connect()
+            tunnel_device, tunnel_ip = get_tunnel_info()
+            return {
+                "instance": "saved endpoint",
+                "endpoint": endpoint,
+                "public_ip": get_public_ip(),
+                "tunnel_device": tunnel_device,
+                "tunnel_ip": tunnel_ip,
+            }
+
+        self._start_worker(operation, self._connection_complete, self._operation_failed)
 
     def _connect_clicked(self) -> None:
         server = self._selected_server()
@@ -2283,6 +2314,7 @@ class MainWindow(QMainWindow):
     def _worker_finished(self) -> None:
         self.worker_thread = None
         self.worker = None
+        self.saved_connect_button.setEnabled(not self._busy)
         self._poll_tray()
 
     def _operation_failed(
@@ -2327,6 +2359,7 @@ class MainWindow(QMainWindow):
             and self.server_combo.count() > 0
         )
 
+        self.saved_connect_button.setEnabled(not busy and self.worker_thread is None)
         self.connect_button.setEnabled(not busy)
         self.disconnect_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)

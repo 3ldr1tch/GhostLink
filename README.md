@@ -362,3 +362,7 @@ Run `python install-launcher.py` from the checkout to install an application-men
 ## Command shortcuts
 
 The launcher installer also creates `ghostlink` and `ghostlink-cli` in `~/.local/bin`. Add that directory to your PATH if necessary. Existing `CG_SWITCHER_NM_PROFILE` and `CYBERGHOST_BIN` settings remain supported. Existing cache and single-instance lock names are retained for compatibility.
+
+### Connect without live discovery
+
+If CyberGhost's directory is unavailable, use **Connect to saved endpoint** in the GUI after the current discovery operation finishes, or run `ghostlink-cli --connect-saved` (from a checkout: `python3 ghostlink-cli.py --connect-saved`). This activates the existing NetworkManager profile without changing its saved remote or other settings. If already active, it leaves the VPN connected. The CLI fallback does not require the official directory client. A working saved VPN profile is still required. This does not guarantee that a saved server remains available.
